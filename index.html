@@ -36,11 +36,15 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_cyv2PVWqbvbryVH1b_YYOg_dDIaRgzh
 const TABLE='nursecare_records', SHARED_KEY='NurseCare-Shared-Data';
 const types=['assessment','analysis','diagnosis','intervention','implementation','evaluation'];
 const labels={assessment:'Pengkajian Keperawatan',analysis:'Analisa Data',diagnosis:'Diagnosis Keperawatan',intervention:'Intervensi Keperawatan',implementation:'Implementasi Keperawatan',evaluation:'Evaluasi SOAP'};
-const blank=()=>({patients:[],assessment:[],analysis:[],diagnosis:[],intervention:[],implementation:[],evaluation:[]});let db=blank(),sharedRowId=null,supabase=null,currentUser=null;
+let db=blank(),sharedRowId=null,currentUser=null;
+  
+const supabase = window.supabase.createClient(  
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setMsg(m){$('authMsg').textContent=m}
 function configured(){return SUPABASE_URL.startsWith('https://')&&!SUPABASE_URL.includes('TEMPEL_')&&!SUPABASE_PUBLISHABLE_KEY.includes('TEMPEL_')}
-if(!window.supabase){setMsg('Koneksi pustaka gagal. Periksa internet lalu muat ulang.');return}
 $('loginBtn').onclick=async()=>{if(!supabase)return setMsg('Koneksi belum disiapkan.');setMsg('Sedang masuk...');const {error}=await supabase.auth.signInWithPassword({email:$('authEmail').value.trim(),password:$('authPassword').value});setMsg(error?error.message:'Berhasil masuk.')};
 $('signupBtn').onclick=async()=>{if(!supabase)return setMsg('Koneksi belum disiapkan.');setMsg('Membuat akun...');const {data,error}=await supabase.auth.signUp({email:$('authEmail').value.trim(),password:$('authPassword').value});setMsg(error?error.message:(data.session?'Akun dibuat.':'Akun dibuat. Periksa email untuk konfirmasi, lalu masuk.'))};
 async function enterApp(user){currentUser=user;$('authGate').classList.add('hidden');$('appShell').classList.remove('hidden');setMsg('');await loadShared();refresh()}
@@ -63,5 +67,33 @@ function detail(r){return (fields[r.kind]||[]).filter(x=>String(r[x[1]]??'').tri
 function patientRecords(id){return types.flatMap(t=>db[t].filter(r=>r.patientId===id).map(r=>({...r,kind:t})))}function preview(){let id=$('reportPatient').value;if(!id){$('preview').innerHTML='<div class="empty">Pilih pasien terlebih dahulu.</div>';return}let p=db.patients.find(x=>x.id===id),rows=patientRecords(id);$('preview').innerHTML=`<div class="record"><h3>${esc(p.name)} (${esc(p.rm)})</h3><p>${esc(p.room)} · ${esc(p.medical)}</p><b>Total catatan: ${rows.length}</b></div>`+types.map(t=>{let rr=rows.filter(r=>r.kind===t);return `<div class="record"><h3>${labels[t]} (${rr.length})</h3>${rr.length?rr.map(r=>`<p><b>${esc(r.date)}</b></p>${detail(r)}`).join(''):'<p class="muted">Belum ada catatan.</p>'}</div>`}).join('')}$('reportPatient').onchange=preview;
 function pickReport(id){go('results');$('reportPatient').value=id;preview()}function printAll(){let id=$('reportPatient').value;if(!id)return alert('Pilih pasien terlebih dahulu.');let p=db.patients.find(x=>x.id===id),rows=patientRecords(id),info=[['Nomor Rekam Medis',p.rm],['Nama',p.name],['Tanggal Lahir',p.birth],['Jenis Kelamin',p.sex],['Usia',p.age],['Ruangan/Kamar',p.room],['Tanggal Masuk',p.admission],['Diagnosis Medis',p.medical]].filter(x=>x[1]);$('printout').innerHTML=`<h1>Laporan Asuhan Keperawatan — NurseCare</h1><p>Dokumen pembelajaran · Dicetak ${new Date().toLocaleString('id-ID')}</p>${info.map(x=>`<p><b>${esc(x[0])}:</b> ${esc(x[1])}</p>`).join('')}`+types.map(t=>{let rr=rows.filter(r=>r.kind===t);return `<div class="part"><h2>${labels[t]}</h2>${rr.length?rr.map(r=>`<h3>Tanggal: ${esc(r.date||'-')} ${esc(r.time||'')}</h3>${detail(r)}`).join(''):'<p>Belum ada catatan.</p>'}</div>`}).join('');window.print()}
 function backup(){let a=document.createElement('a'),blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});a.href=URL.createObjectURL(blob);a.download='cadangan-nursecare.json';a.click();URL.revokeObjectURL(a.href)}$('restore').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!Array.isArray(d.patients))throw 0;if(confirm('Impor akan mengganti semua data bersama saat ini. Lanjutkan?')){db={...blank(),...d};await save();alert('Cadangan dikirim untuk disimpan online.')}}catch(x){alert('File cadangan tidak valid.')}e.target.value=''};
-init();
+async function init(){
+  const {data,error} = await supabase.auth.getSession();
+
+  if(error){
+    setMsg('Gagal memeriksa sesi: '+error.message);
+    return;
+  }
+
+  if(data.session){
+    await enterApp(data.session.user);
+  }
+
+  supabase.auth.onAuthStateChange((event,session)=>{
+    setTimeout(async()=>{
+      if(session){
+        if(!currentUser){
+          await enterApp(session.user);
+        }
+      }else{
+        currentUser=null;
+        sharedRowId=null;
+        db=blank();
+        $('appShell').classList.add('hidden');
+        $('authGate').classList.remove('hidden');
+      }
+    },0);
+  });
+}
+  init();
 </script></body></html>
